@@ -68,6 +68,7 @@ public final class WebhookHandler {
 	private final String playApiBaseUrl;
 	private final BotStrategy strategy;
 	private final ResignPolicy resignPolicy;
+	private final boolean legalMovesFetchDisabled;
 
 	/**
 	 * Creates a handler with a single active secret, using {@value #DEFAULT_PLAY_API_BASE_URL} to fetch legal moves
@@ -111,6 +112,7 @@ public final class WebhookHandler {
 		this.playApiBaseUrl = normalizeBaseUrl(playApiBaseUrl);
 		this.strategy = Objects.requireNonNull(strategy, "strategy must not be null");
 		this.resignPolicy = Objects.requireNonNull(resignPolicy, RESIGN_POLICY_REQUIRED);
+		this.legalMovesFetchDisabled = false;
 	}
 
 	/**
@@ -153,6 +155,7 @@ public final class WebhookHandler {
 		this.playApiBaseUrl = normalizeBaseUrl(playApiBaseUrl);
 		this.strategy = Objects.requireNonNull(strategy, "strategy must not be null");
 		this.resignPolicy = Objects.requireNonNull(resignPolicy, RESIGN_POLICY_REQUIRED);
+		this.legalMovesFetchDisabled = false;
 	}
 
 	/**
@@ -165,11 +168,27 @@ public final class WebhookHandler {
 	 * @param resignPolicy the policy the copy consults before strategy dispatch
 	 */
 	public WebhookHandler(WebhookHandler source, ResignPolicy resignPolicy) {
+		this(source, resignPolicy, false);
+	}
+
+	private WebhookHandler(WebhookHandler source, ResignPolicy resignPolicy, boolean disableLegalMovesFetch) {
 		Objects.requireNonNull(source, "source must not be null");
 		this.keys = source.keys;
 		this.playApiBaseUrl = source.playApiBaseUrl;
 		this.strategy = source.strategy;
 		this.resignPolicy = Objects.requireNonNull(resignPolicy, RESIGN_POLICY_REQUIRED);
+		this.legalMovesFetchDisabled = source.legalMovesFetchDisabled || disableLegalMovesFetch;
+	}
+
+	/**
+	 * Creates a copy for strategies that generate their own legal moves. An explicit null
+	 * inline move tree reaches the strategy as {@code null} without a request to Play API.
+	 * Supplied inline move trees are still validated and flattened.
+	 *
+	 * @return a handler with the remote legal-moves fallback disabled
+	 */
+	public WebhookHandler withoutLegalMovesFetch() {
+		return new WebhookHandler(this, resignPolicy, true);
 	}
 
 	/**
@@ -569,7 +588,7 @@ public final class WebhookHandler {
 		}
 		var element = state.get(FIELD_LEGAL_MOVES);
 		if (element.isJsonNull()) {
-			return fetchLegalMovesWithRetry(gameId, version, dfen, clock);
+			return legalMovesFetchDisabled ? null : fetchLegalMovesWithRetry(gameId, version, dfen, clock);
 		}
 		if (!element.isJsonObject()) {
 			throw new IllegalArgumentException(FIELD_LEGAL_MOVES + " must be an object or null");
