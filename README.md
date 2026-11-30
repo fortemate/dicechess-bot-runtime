@@ -166,13 +166,13 @@ the game clock, the flattened legal turns, and `mayOfferDraw`:
 - `clock` is `null` for an untimed game. Otherwise its remaining values are milliseconds from the
   bot's point of view; `incrementMillis` is non-null only for a Fischer control.
 - `legalMoves` is a list of complete root-to-leaf UCI paths. An empty list means the server is
-  auto-passing, so no bot action is required; `null` means the fetch failed or was stale.
+  auto-passing, so no bot action is required. `null` means the moves are unavailable.
 - `mayOfferDraw` is fail-closed: an absent, null, or malformed optional wire field becomes `false`.
 
-A strategy with no engine of its own can pick one path directly from `legalMoves`. Whenever the
-inline tree is `null`, the runtime fetches the tree from the public `GET /games/{id}/moves` endpoint
-automatically (defaulting to `https://api.fortemate.com`), retrying once if time remains before the
-turn deadline:
+A strategy with no engine of its own can pick one path directly from `legalMoves`. By default, when
+the inline tree is explicitly `null`, the runtime fetches it from the public `GET /games/{id}/moves`
+endpoint. It defaults to `https://api.fortemate.com` and retries once if time remains before the turn
+deadline.
 
 ```java
 // Uses default base URL https://api.fortemate.com
@@ -180,6 +180,13 @@ WebhookHandler handler = new WebhookHandler(secret, strategy);
 
 // Or pass an explicit play-api base URL to override the default
 WebhookHandler customHandler = new WebhookHandler(secret, "https://play-api-custom.fortemate.com", strategy);
+```
+
+Strategies that generate their own moves from DFEN can use `withoutLegalMovesFetch()`. It returns
+a new handler that passes a null move tree through to the strategy and still flattens supplied inline trees.
+
+```java
+WebhookHandler localMovesHandler = new WebhookHandler(keys, strategy).withoutLegalMovesFetch();
 ```
 
 `DrawDecisionContext` deliberately contains no legal moves or dice-dependent data. It carries only

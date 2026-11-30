@@ -248,6 +248,45 @@ class WebhookHandlerTest {
 	}
 
 	@Test
+	void optingOutSkipsFetchAndPreservesInlineTreesAndHandlerCopies() throws IOException {
+		var calls = new AtomicInteger();
+		var fallback = "{\"version\":1,\"dfen\":\"x\",\"dicePending\":true,\"legalMoves\":{\"e2e4\":{}}}";
+		var server = stubMovesEndpoint("g1", fallback, calls);
+		try {
+			var seen = new AtomicReference<TurnContext>();
+			var baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+			var original = new WebhookHandler(WebhookKeys.activeOnly(SECRET), baseUrl, context -> {
+				seen.set(context);
+				return new TurnAction(List.of("e2e4"));
+			});
+			var local = original.withoutLegalMovesFetch();
+			var nullBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":null}}");
+			var inlineBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":{\"e2e4\":{}}}}");
+			var passBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":{}}}");
+
+			for (var handler : List.of(local, new WebhookHandler(local, ResignPolicy.NEVER))) {
+				var response = handler.handle(signedHeaders(nullBody, NOW), nullBody, NOW);
+				assertThat(response.status()).isEqualTo(200);
+				assertThat(response.jsonBody()).isEqualTo("{\"moves\":[\"e2e4\"],\"offerDraw\":false}");
+				assertThat(seen.get().legalMoves()).isNull();
+
+				assertThat(handler.handle(signedHeaders(inlineBody, NOW), inlineBody, NOW).status()).isEqualTo(200);
+				assertThat(seen.get().legalMoves()).containsExactly(List.of("e2e4"));
+
+				assertThat(handler.handle(signedHeaders(passBody, NOW), passBody, NOW).status()).isEqualTo(200);
+				assertThat(seen.get().legalMoves()).isEmpty();
+			}
+			assertThat(calls.get()).isZero();
+
+			assertThat(original.handle(signedHeaders(nullBody, NOW), nullBody, NOW).status()).isEqualTo(200);
+			assertThat(seen.get().legalMoves()).containsExactly(List.of("e2e4"));
+			assertThat(calls.get()).isEqualTo(1);
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
 	void fallbackMovesMustMatchTheSignedVersionDfenAndPendingRoll() throws IOException {
 		var mismatches = List.of(
 				"{\"version\":2,\"dfen\":\"x\",\"dicePending\":true,\"legalMoves\":{\"e2e4\":{}}}",

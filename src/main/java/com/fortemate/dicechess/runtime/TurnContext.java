@@ -13,8 +13,8 @@ import java.util.Objects;
  * @param clock the game clock, or {@code null} for an untimed game
  * @param legalMoves every complete legal turn, each as its sequence of UCI micro-moves. An empty
  *     list means the server is auto-passing, so no bot action is required; {@code null} means the
- *     moves are unknown because the inline tree was absent/capped and no fallback result was
- *     available
+ *     moves are unknown because the inline tree was absent or capped and the fallback was
+ *     disabled or unavailable
  * @param mayOfferDraw whether the platform currently permits this side to offer a draw; absent,
  *     null, or malformed wire values fail closed to {@code false}
  */
