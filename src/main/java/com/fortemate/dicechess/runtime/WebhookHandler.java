@@ -29,6 +29,8 @@ import java.util.Objects;
  * response proof. Game decisions are authenticated over the exact raw body under active and/or
  * pending keys before any decision-specific state is read. A strategy runtime exception is
  * converted to a bounded error response and its message is never returned to the caller.
+ *
+ * <p>Remote legal-moves fetching is disabled by default. Call {@link #withLegalMovesFetch()} to enable it.
  */
 public final class WebhookHandler {
 
@@ -68,11 +70,10 @@ public final class WebhookHandler {
 	private final String playApiBaseUrl;
 	private final BotStrategy strategy;
 	private final ResignPolicy resignPolicy;
-	private final boolean legalMovesFetchDisabled;
+	private final boolean legalMovesFetchEnabled;
 
 	/**
-	 * Creates a handler with a single active secret, using {@value #DEFAULT_PLAY_API_BASE_URL} to fetch legal moves
-	 * when a turn's inline tree is missing or {@code null}.
+	 * Creates a handler with a single active secret and the default Play API base URL for optional legal-moves fetching.
 	 *
 	 * @param secret the webhook secret issued by the platform
 	 * @param strategy the decision-oriented bot strategy
@@ -82,9 +83,7 @@ public final class WebhookHandler {
 	}
 
 	/**
-	 * Creates a handler with a single active secret that fetches {@code GET /games/{id}/moves} from an explicit
-	 * base URL when a turn's inline move tree is missing or {@code null}. The endpoint is public and needs no
-	 * additional credential.
+	 * Creates a handler with a single active secret and an explicit Play API base URL for optional legal-moves fetching.
 	 *
 	 * @param secret the webhook secret issued by the platform
 	 * @param playApiBaseUrl play-api's base URL (defaults to {@value #DEFAULT_PLAY_API_BASE_URL} if null);
@@ -113,12 +112,11 @@ public final class WebhookHandler {
 		this.playApiBaseUrl = normalizeBaseUrl(playApiBaseUrl);
 		this.strategy = Objects.requireNonNull(strategy, "strategy must not be null");
 		this.resignPolicy = Objects.requireNonNull(resignPolicy, RESIGN_POLICY_REQUIRED);
-		this.legalMovesFetchDisabled = false;
+		this.legalMovesFetchEnabled = false;
 	}
 
 	/**
-	 * Creates a handler with an immutable key configuration, using {@value #DEFAULT_PLAY_API_BASE_URL} to fetch legal
-	 * moves when a turn's inline tree is missing or {@code null}.
+	 * Creates a handler with immutable keys and the default Play API base URL for optional legal-moves fetching.
 	 *
 	 * @param keys the active and/or pending webhook keys
 	 * @param strategy the decision-oriented bot strategy
@@ -128,9 +126,7 @@ public final class WebhookHandler {
 	}
 
 	/**
-	 * Creates a handler with an immutable key configuration that fetches {@code GET /games/{id}/moves} from an
-	 * explicit base URL when a turn's inline move tree is missing or {@code null}. The endpoint is public and
-	 * needs no additional credential.
+	 * Creates a handler with immutable keys and an explicit Play API base URL for optional legal-moves fetching.
 	 *
 	 * @param keys the active and/or pending webhook keys
 	 * @param playApiBaseUrl play-api's base URL (defaults to {@value #DEFAULT_PLAY_API_BASE_URL} if null);
@@ -156,40 +152,48 @@ public final class WebhookHandler {
 		this.playApiBaseUrl = normalizeBaseUrl(playApiBaseUrl);
 		this.strategy = Objects.requireNonNull(strategy, "strategy must not be null");
 		this.resignPolicy = Objects.requireNonNull(resignPolicy, RESIGN_POLICY_REQUIRED);
-		this.legalMovesFetchDisabled = false;
+		this.legalMovesFetchEnabled = false;
 	}
 
 	/**
 	 * Creates a handler identical to {@code source} except for its resign policy.
 	 *
 	 * <p>Used to derive a draining handler from a running one without rebuilding, or losing, the keys, the play-api
-	 * base URL and the strategy the application configured.
+	 * base URL, strategy, or legal-moves fetch setting the application configured.
 	 *
 	 * @param source the handler to copy
 	 * @param resignPolicy the policy the copy consults before strategy dispatch
 	 */
 	public WebhookHandler(WebhookHandler source, ResignPolicy resignPolicy) {
-		this(source, resignPolicy, false);
+		this(source, resignPolicy, Objects.requireNonNull(source, "source must not be null").legalMovesFetchEnabled);
 	}
 
-	private WebhookHandler(WebhookHandler source, ResignPolicy resignPolicy, boolean disableLegalMovesFetch) {
-		Objects.requireNonNull(source, "source must not be null");
+	private WebhookHandler(WebhookHandler source, ResignPolicy resignPolicy, boolean legalMovesFetchEnabled) {
 		this.keys = source.keys;
 		this.playApiBaseUrl = source.playApiBaseUrl;
 		this.strategy = source.strategy;
 		this.resignPolicy = Objects.requireNonNull(resignPolicy, RESIGN_POLICY_REQUIRED);
-		this.legalMovesFetchDisabled = source.legalMovesFetchDisabled || disableLegalMovesFetch;
+		this.legalMovesFetchEnabled = legalMovesFetchEnabled;
 	}
 
 	/**
-	 * Creates a copy for strategies that generate their own legal moves. A missing or null
-	 * inline move tree reaches the strategy as {@code null} without a request to Play API.
-	 * Supplied inline move trees are still validated and flattened.
+	 * Creates a copy that fetches the move tree from {@code GET /games/{id}/moves} when a pending turn's
+	 * inline tree is missing or {@code null}. Supplied inline trees take precedence.
+	 *
+	 * @return a handler with the remote legal-moves fallback enabled
+	 */
+	public WebhookHandler withLegalMovesFetch() {
+		return new WebhookHandler(this, resignPolicy, true);
+	}
+
+	/**
+	 * Creates a copy with the default behavior, using only inline trees. When no tree is supplied,
+	 * the strategy receives {@code null}.
 	 *
 	 * @return a handler with the remote legal-moves fallback disabled
 	 */
 	public WebhookHandler withoutLegalMovesFetch() {
-		return new WebhookHandler(this, resignPolicy, true);
+		return new WebhookHandler(this, resignPolicy, false);
 	}
 
 	/**
@@ -586,7 +590,7 @@ public final class WebhookHandler {
 			String gameId, long version, String dfen, JsonObject state, GameClock clock) {
 		var element = state.get(FIELD_LEGAL_MOVES);
 		if (element == null || element.isJsonNull()) {
-			return legalMovesFetchDisabled ? null : fetchLegalMovesWithRetry(gameId, version, dfen, clock);
+			return legalMovesFetchEnabled ? fetchLegalMovesWithRetry(gameId, version, dfen, clock) : null;
 		}
 		if (!element.isJsonObject()) {
 			throw new IllegalArgumentException(FIELD_LEGAL_MOVES + " must be an object or null");

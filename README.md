@@ -169,28 +169,24 @@ the game clock, the flattened legal turns, and `mayOfferDraw`:
   auto-passing, so no bot action is required. `null` means the moves are unavailable.
 - `mayOfferDraw` is fail-closed: an absent, null, or malformed optional wire field becomes `false`.
 
-A strategy with no engine of its own can pick one path directly from `legalMoves`. By default, when
-the inline tree is missing or `null`, the runtime fetches it from the public `GET /games/{id}/moves`
-endpoint. It defaults to `https://api.fortemate.com` and retries once if time remains before the turn
-deadline. An omitted field now triggers that same network request. Before Play API omits the inline
-field, publish a runtime release with this behavior and upgrade and redeploy bots that rely on the
-fetched tree.
+By default, the handler uses the inline tree when supplied. If the tree is missing or `null`,
+the strategy receives `null` and the handler makes no request to Play API. A bot with a local
+engine can generate moves from DFEN.
+
+Bots that rely on the server's tree must call `withLegalMovesFetch()` and use the returned handler.
+It fetches `GET /games/{id}/moves` when the inline tree is missing or `null`, and retries once if time
+remains before the turn deadline. A supplied inline tree takes precedence.
 
 ```java
-// Uses default base URL https://api.fortemate.com
-WebhookHandler handler = new WebhookHandler(secret, strategy);
-
-// Or pass an explicit play-api base URL to override the default
-WebhookHandler customHandler = new WebhookHandler(secret, "https://play-api-custom.fortemate.com", strategy);
+WebhookHandler handler = new WebhookHandler(keys, strategy).withLegalMovesFetch();
 ```
 
-Strategies that generate their own moves from DFEN can use `withoutLegalMovesFetch()`. The new handler
-passes `null` to the strategy without making a request when the inline tree is missing or `null`.
-It still flattens supplied inline trees.
+The fetch uses `https://api.fortemate.com` unless the constructor receives a different Play API base
+URL. `withoutLegalMovesFetch()` returns a copy with fetching disabled.
 
-```java
-WebhookHandler localMovesHandler = new WebhookHandler(keys, strategy).withoutLegalMovesFetch();
-```
+When upgrading from a release that fetches automatically, add `withLegalMovesFetch()` to any bot that
+relies on the server's tree, including the Scala starter. Release the updated runtime and upgrade and
+redeploy those bots before Play API removes the inline field.
 
 `DrawDecisionContext` deliberately contains no legal moves or dice-dependent data. It carries only
 the common game id, seat, state version, pre-roll DFEN, and clock needed to evaluate the offer.

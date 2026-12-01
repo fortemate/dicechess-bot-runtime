@@ -109,7 +109,7 @@ class CustomHandlerServerTest {
 		var activeSecret = "active-secret-1234567890abcdef1234567890abcdef1234567890abcdef1234";
 		var pendingSecret = VerificationV2Vectors.CANONICAL_SECRET;
 		var keys = WebhookKeys.activeAndPending(activeSecret, pendingSecret);
-		var handler = new WebhookHandler(keys, context -> new TurnAction(List.of("e2e4"))).withoutLegalMovesFetch();
+		var handler = new WebhookHandler(keys, context -> new TurnAction(List.of("e2e4")));
 		var server = CustomHandlerServer.start(0, "/api/webhook", handler);
 		try {
 			var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/api/webhook");

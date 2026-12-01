@@ -62,7 +62,7 @@ class WebhookHandlerTest {
 	}
 
 	private static WebhookHandler passiveHandler() {
-		return new WebhookHandler(SECRET, context -> new TurnAction(List.of())).withoutLegalMovesFetch();
+		return new WebhookHandler(SECRET, context -> new TurnAction(List.of()));
 	}
 
 	@Test
@@ -147,7 +147,7 @@ class WebhookHandlerTest {
 		var handler = new WebhookHandler(SECRET, context -> {
 			seen.set(context);
 			return new TurnAction(List.of());
-		}).withoutLegalMovesFetch();
+		});
 
 		var minimalResponse = handler.handle(signedHeaders(MINIMAL_TURN, NOW), MINIMAL_TURN, NOW);
 		assertThat(minimalResponse.status()).isEqualTo(200);
@@ -197,7 +197,7 @@ class WebhookHandlerTest {
 		var handler = new WebhookHandler(SECRET, context -> {
 			seen.set(context);
 			return new TurnAction(List.of());
-		}).withoutLegalMovesFetch();
+		});
 		var body = MINIMAL_TURN.replace(
 				"}}",
 				",\"clocks\":{\"white\":300000,\"black\":300000},\"timeControl\":{\"Fischer\":{\"incrementSeconds\":\"soon\"}}}}");
@@ -228,20 +228,24 @@ class WebhookHandlerTest {
 	}
 
 	@Test
-	void absentAndNullMoveTreesUseThePublicFallback() throws IOException {
+	void absentAndNullMoveTreesUseThePublicFallbackWhenEnabled() throws IOException {
 		var fallback = "{\"version\":1,\"dfen\":\"x\",\"dicePending\":true,\"legalMoves\":{\"e2e4\":{\"g1f3\":{}}}}";
 		var calls = new AtomicInteger();
 		var server = stubMovesEndpoint("g1", fallback, calls);
 		try {
 			var baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 			var handler = new WebhookHandler(
-					SECRET, baseUrl, context -> new TurnAction(context.legalMoves().getFirst()));
+					SECRET, baseUrl, context -> new TurnAction(context.legalMoves().getFirst())).withLegalMovesFetch();
 			var nullBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":null}}");
 			for (var body : List.of(MINIMAL_TURN, nullBody)) {
 				var response = handler.handle(signedHeaders(body, NOW), body, NOW);
 				assertThat(response.status()).isEqualTo(200);
 				assertThat(response.jsonBody()).isEqualTo("{\"moves\":[\"e2e4\",\"g1f3\"],\"offerDraw\":false}");
 			}
+			var inlineBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":{\"d2d4\":{}}}}");
+			var inlineResponse = handler.handle(signedHeaders(inlineBody, NOW), inlineBody, NOW);
+			assertThat(inlineResponse.status()).isEqualTo(200);
+			assertThat(inlineResponse.jsonBody()).isEqualTo("{\"moves\":[\"d2d4\"],\"offerDraw\":false}");
 			assertThat(calls.get()).isEqualTo(2);
 		} finally {
 			server.stop(0);
@@ -249,23 +253,24 @@ class WebhookHandlerTest {
 	}
 
 	@Test
-	void optingOutSkipsFetchAndPreservesInlineTreesAndHandlerCopies() throws IOException {
+	void defaultAndExplicitlyDisabledHandlersUseOnlyInlineTrees() throws IOException {
 		var calls = new AtomicInteger();
 		var fallback = "{\"version\":1,\"dfen\":\"x\",\"dicePending\":true,\"legalMoves\":{\"e2e4\":{}}}";
 		var server = stubMovesEndpoint("g1", fallback, calls);
 		try {
 			var seen = new AtomicReference<TurnContext>();
 			var baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-			var original = new WebhookHandler(WebhookKeys.activeOnly(SECRET), baseUrl, context -> {
+			var defaultHandler = new WebhookHandler(WebhookKeys.activeOnly(SECRET), baseUrl, context -> {
 				seen.set(context);
 				return new TurnAction(List.of("e2e4"));
 			});
-			var local = original.withoutLegalMovesFetch();
+			var fetching = defaultHandler.withLegalMovesFetch();
+			var local = fetching.withoutLegalMovesFetch();
 			var nullBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":null}}");
 			var inlineBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":{\"e2e4\":{}}}}");
 			var passBody = MINIMAL_TURN.replace("}}", ",\"legalMoves\":{}}}");
 
-			for (var handler : List.of(local, new WebhookHandler(local, ResignPolicy.NEVER))) {
+			for (var handler : List.of(defaultHandler, local, new WebhookHandler(local, ResignPolicy.NEVER))) {
 				for (var body : List.of(MINIMAL_TURN, nullBody)) {
 					var response = handler.handle(signedHeaders(body, NOW), body, NOW);
 					assertThat(response.status()).isEqualTo(200);
@@ -281,7 +286,7 @@ class WebhookHandlerTest {
 			}
 			assertThat(calls.get()).isZero();
 
-			assertThat(original.handle(signedHeaders(nullBody, NOW), nullBody, NOW).status()).isEqualTo(200);
+			assertThat(fetching.handle(signedHeaders(nullBody, NOW), nullBody, NOW).status()).isEqualTo(200);
 			assertThat(seen.get().legalMoves()).containsExactly(List.of("e2e4"));
 			assertThat(calls.get()).isEqualTo(1);
 		} finally {
@@ -307,7 +312,7 @@ class WebhookHandlerTest {
 				var handler = new WebhookHandler(SECRET, baseUrl, context -> {
 					seen.set(context);
 					return new TurnAction(List.of());
-				});
+				}).withLegalMovesFetch();
 
 				for (var body : List.of(MINIMAL_TURN, nullBody)) {
 					assertThat(handler.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
@@ -331,7 +336,7 @@ class WebhookHandlerTest {
 			var handler = new WebhookHandler(SECRET, baseUrl, context -> {
 				seen.set(context);
 				return new TurnAction(List.of());
-			});
+			}).withLegalMovesFetch();
 			var response = handler.handle(signedHeaders(MINIMAL_TURN, NOW), MINIMAL_TURN, NOW);
 
 			assertThat(response.status()).isEqualTo(200);
@@ -348,7 +353,7 @@ class WebhookHandlerTest {
 		var handler = new WebhookHandler(SECRET, "http://127.0.0.1:1", context -> {
 			seen.set(context);
 			return new TurnAction(List.of());
-		});
+		}).withLegalMovesFetch();
 		var body = MINIMAL_TURN.replace("}}", ",\"legalMoves\":null}}");
 
 		assertThat(handler.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
@@ -356,71 +361,38 @@ class WebhookHandlerTest {
 	}
 
 	@Test
-	void aNullInlineTreeReachesStrategyWithFetchedTreeUnderEveryPublicConstructor() throws IOException {
+	void constructorsWithAnExplicitBaseUrlStillRequireOptIn() throws IOException {
 		var fallback = "{\"version\":1,\"dfen\":\"x\",\"dicePending\":true,\"legalMoves\":{\"e2e4\":{}}}";
-		var server = stubMovesEndpoint("g1", fallback, new AtomicInteger());
+		var calls = new AtomicInteger();
+		var server = stubMovesEndpoint("g1", fallback, calls);
 		try {
 			var baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 			var keys = WebhookKeys.activeOnly(SECRET);
-
-			// Constructors tested with explicit URL:
-			// 1. WebhookHandler(String, String, BotStrategy)
-			var seen1 = new AtomicReference<TurnContext>();
-			var h1 = new WebhookHandler(SECRET, baseUrl, ctx -> {
-				seen1.set(ctx);
+			var seen = new AtomicReference<TurnContext>();
+			BotStrategy strategy = context -> {
+				seen.set(context);
 				return new TurnAction(List.of());
-			});
-
-			// 2. WebhookHandler(String, String, BotStrategy, ResignPolicy)
-			var seen2 = new AtomicReference<TurnContext>();
-			var h2 = new WebhookHandler(SECRET, baseUrl, ctx -> {
-				seen2.set(ctx);
-				return new TurnAction(List.of());
-			}, ResignPolicy.NEVER);
-
-			// 3. WebhookHandler(WebhookKeys, String, BotStrategy)
-			var seen3 = new AtomicReference<TurnContext>();
-			var h3 = new WebhookHandler(keys, baseUrl, ctx -> {
-				seen3.set(ctx);
-				return new TurnAction(List.of());
-			});
-
-			// 4. WebhookHandler(WebhookKeys, String, BotStrategy, ResignPolicy)
-			var seen4 = new AtomicReference<TurnContext>();
-			var h4 = new WebhookHandler(keys, baseUrl, ctx -> {
-				seen4.set(ctx);
-				return new TurnAction(List.of());
-			}, ResignPolicy.NEVER);
-
-			// 5. Copy constructor WebhookHandler(WebhookHandler, ResignPolicy)
-			var seen5 = new AtomicReference<TurnContext>();
-			var h5 = new WebhookHandler(new WebhookHandler(SECRET, baseUrl, ctx -> {
-				seen5.set(ctx);
-				return new TurnAction(List.of());
-			}), ResignPolicy.NEVER);
-
+			};
+			var handlers = List.of(
+					new WebhookHandler(SECRET, baseUrl, strategy),
+					new WebhookHandler(SECRET, baseUrl, strategy, ResignPolicy.NEVER),
+					new WebhookHandler(keys, baseUrl, strategy),
+					new WebhookHandler(keys, baseUrl, strategy, ResignPolicy.NEVER));
 			var body = MINIMAL_TURN.replace("}}", ",\"legalMoves\":null}}");
+			var headers = signedHeaders(body, NOW);
 
-			for (var h : List.of(h1, h2, h3, h4, h5)) {
-				assertThat(h.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
+			for (var handler : handlers) {
+				assertThat(handler.handle(headers, body, NOW).status()).isEqualTo(200);
+				assertThat(seen.get().legalMoves()).isNull();
 			}
+			assertThat(calls.get()).isZero();
 
-			assertThat(seen1.get().legalMoves()).containsExactly(List.of("e2e4"));
-			assertThat(seen2.get().legalMoves()).containsExactly(List.of("e2e4"));
-			assertThat(seen3.get().legalMoves()).containsExactly(List.of("e2e4"));
-			assertThat(seen4.get().legalMoves()).containsExactly(List.of("e2e4"));
-			assertThat(seen5.get().legalMoves()).containsExactly(List.of("e2e4"));
-
-			// Constructors without URL default to DEFAULT_PLAY_API_BASE_URL (https://api.fortemate.com):
-			// 6. WebhookHandler(String, BotStrategy)
-			var h6 = new WebhookHandler(SECRET, ctx -> new TurnAction(List.of()));
-			// 7. WebhookHandler(WebhookKeys, BotStrategy)
-			var h7 = new WebhookHandler(keys, ctx -> new TurnAction(List.of()));
-
-			// Since api.fortemate.com is the default and unresolvable/offline in tests or without live server,
-			// both handlers attempt the fetch against the default URL without throwing
-			assertThat(h6.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
-			assertThat(h7.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
+			for (var handler : handlers) {
+				var copy = new WebhookHandler(handler.withLegalMovesFetch(), ResignPolicy.NEVER);
+				assertThat(copy.handle(headers, body, NOW).status()).isEqualTo(200);
+				assertThat(seen.get().legalMoves()).containsExactly(List.of("e2e4"));
+			}
+			assertThat(calls.get()).isEqualTo(handlers.size());
 		} finally {
 			server.stop(0);
 		}
@@ -453,7 +425,7 @@ class WebhookHandlerTest {
 			var handler = new WebhookHandler(SECRET, baseUrl, ctx -> {
 				seen.set(ctx);
 				return new TurnAction(List.of());
-			});
+			}).withLegalMovesFetch();
 			// Clock has remaining time (e.g. 5000ms), allowing retry
 			var body = MINIMAL_TURN.replace(
 					"}}", ",\"clocks\":{\"white\":5000,\"black\":5000},\"legalMoves\":null}}");
@@ -482,7 +454,7 @@ class WebhookHandlerTest {
 			var handler = new WebhookHandler(SECRET, baseUrl, ctx -> {
 				seen.set(ctx);
 				return new TurnAction(List.of());
-			});
+			}).withLegalMovesFetch();
 			// Clock has 0 remaining millis: deadline has passed
 			var body = MINIMAL_TURN.replace(
 					"}}", ",\"clocks\":{\"white\":0,\"black\":5000},\"legalMoves\":null}}");
@@ -507,7 +479,7 @@ class WebhookHandlerTest {
 			var handler = new WebhookHandler(SECRET, baseUrl, ctx -> {
 				seen.set(ctx);
 				return new TurnAction(List.of());
-			});
+			}).withLegalMovesFetch();
 			var body = MINIMAL_TURN.replace("}}", ",\"legalMoves\":null}}");
 
 			assertThat(handler.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
@@ -526,6 +498,7 @@ class WebhookHandlerTest {
 		try {
 			var baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 			var response = new WebhookHandler(SECRET, baseUrl, context -> new TurnAction(List.of()))
+					.withLegalMovesFetch()
 					.handle(signedHeaders(MINIMAL_DRAW, NOW), MINIMAL_DRAW, NOW);
 
 			assertThat(response.status()).isEqualTo(200);
@@ -674,7 +647,7 @@ class WebhookHandlerTest {
 	void strategyFailuresAndNullActionsAreBoundedAndRedacted() {
 		var throwing = new WebhookHandler(SECRET, context -> {
 			throw new RuntimeException("sensitive-strategy-detail");
-		}).withoutLegalMovesFetch();
+		});
 		var failure = throwing.handle(signedHeaders(MINIMAL_TURN, NOW), MINIMAL_TURN, NOW);
 
 		assertThat(failure.status()).isEqualTo(500);
@@ -682,7 +655,6 @@ class WebhookHandlerTest {
 		assertThat(failure.jsonBody()).doesNotContain("sensitive-strategy-detail");
 
 		var nullTurn = new WebhookHandler(SECRET, context -> null)
-				.withoutLegalMovesFetch()
 				.handle(signedHeaders(MINIMAL_TURN, NOW), MINIMAL_TURN, NOW);
 		assertThat(nullTurn.status()).isEqualTo(500);
 
@@ -1372,7 +1344,7 @@ class WebhookHandlerTest {
 			}
 		};
 
-		var handler = new WebhookHandler(dualKeys, strategy).withoutLegalMovesFetch();
+		var handler = new WebhookHandler(dualKeys, strategy);
 
 		// yourTurn with active key
 		var turnActiveHeaders = Map.of(
@@ -1436,8 +1408,7 @@ class WebhookHandlerTest {
 	void postReadbackPromotedConfigurationAcceptsDeliveriesWithNewActiveKey() {
 		// After operator reads back authoritative state and promotes pending key to active:
 		var promotedKeys = WebhookKeys.activeOnly(VerificationV2Vectors.CANONICAL_SECRET);
-		var handler =
-				new WebhookHandler(promotedKeys, context -> new TurnAction(List.of())).withoutLegalMovesFetch();
+		var handler = new WebhookHandler(promotedKeys, context -> new TurnAction(List.of()));
 
 		var headers = Map.of(
 				WebhookHandler.TIMESTAMP_HEADER, String.valueOf(NOW),
