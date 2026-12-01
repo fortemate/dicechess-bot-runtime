@@ -72,7 +72,7 @@ public final class WebhookHandler {
 
 	/**
 	 * Creates a handler with a single active secret, using {@value #DEFAULT_PLAY_API_BASE_URL} to fetch legal moves
-	 * when a turn's inline tree is null.
+	 * when a turn's inline tree is missing or {@code null}.
 	 *
 	 * @param secret the webhook secret issued by the platform
 	 * @param strategy the decision-oriented bot strategy
@@ -83,7 +83,8 @@ public final class WebhookHandler {
 
 	/**
 	 * Creates a handler with a single active secret that fetches {@code GET /games/{id}/moves} from an explicit
-	 * base URL when a turn's inline move tree is null. The endpoint is public and needs no additional credential.
+	 * base URL when a turn's inline move tree is missing or {@code null}. The endpoint is public and needs no
+	 * additional credential.
 	 *
 	 * @param secret the webhook secret issued by the platform
 	 * @param playApiBaseUrl play-api's base URL (defaults to {@value #DEFAULT_PLAY_API_BASE_URL} if null);
@@ -117,7 +118,7 @@ public final class WebhookHandler {
 
 	/**
 	 * Creates a handler with an immutable key configuration, using {@value #DEFAULT_PLAY_API_BASE_URL} to fetch legal
-	 * moves when a turn's inline tree is null.
+	 * moves when a turn's inline tree is missing or {@code null}.
 	 *
 	 * @param keys the active and/or pending webhook keys
 	 * @param strategy the decision-oriented bot strategy
@@ -128,8 +129,8 @@ public final class WebhookHandler {
 
 	/**
 	 * Creates a handler with an immutable key configuration that fetches {@code GET /games/{id}/moves} from an
-	 * explicit base URL when a turn's inline move tree is null. The endpoint is public and needs no additional
-	 * credential.
+	 * explicit base URL when a turn's inline move tree is missing or {@code null}. The endpoint is public and
+	 * needs no additional credential.
 	 *
 	 * @param keys the active and/or pending webhook keys
 	 * @param playApiBaseUrl play-api's base URL (defaults to {@value #DEFAULT_PLAY_API_BASE_URL} if null);
@@ -181,7 +182,7 @@ public final class WebhookHandler {
 	}
 
 	/**
-	 * Creates a copy for strategies that generate their own legal moves. An explicit null
+	 * Creates a copy for strategies that generate their own legal moves. A missing or null
 	 * inline move tree reaches the strategy as {@code null} without a request to Play API.
 	 * Supplied inline move trees are still validated and flattened.
 	 *
@@ -583,11 +584,8 @@ public final class WebhookHandler {
 	@SuppressWarnings("java:S1168")
 	private List<List<String>> legalMoves(
 			String gameId, long version, String dfen, JsonObject state, GameClock clock) {
-		if (!state.has(FIELD_LEGAL_MOVES)) {
-			return null;
-		}
 		var element = state.get(FIELD_LEGAL_MOVES);
-		if (element.isJsonNull()) {
+		if (element == null || element.isJsonNull()) {
 			return legalMovesFetchDisabled ? null : fetchLegalMovesWithRetry(gameId, version, dfen, clock);
 		}
 		if (!element.isJsonObject()) {

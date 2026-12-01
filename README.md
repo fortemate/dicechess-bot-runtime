@@ -170,9 +170,11 @@ the game clock, the flattened legal turns, and `mayOfferDraw`:
 - `mayOfferDraw` is fail-closed: an absent, null, or malformed optional wire field becomes `false`.
 
 A strategy with no engine of its own can pick one path directly from `legalMoves`. By default, when
-the inline tree is explicitly `null`, the runtime fetches it from the public `GET /games/{id}/moves`
+the inline tree is missing or `null`, the runtime fetches it from the public `GET /games/{id}/moves`
 endpoint. It defaults to `https://api.fortemate.com` and retries once if time remains before the turn
-deadline.
+deadline. An omitted field now triggers that same network request. Before Play API omits the inline
+field, publish a runtime release with this behavior and upgrade and redeploy bots that rely on the
+fetched tree.
 
 ```java
 // Uses default base URL https://api.fortemate.com
@@ -182,8 +184,9 @@ WebhookHandler handler = new WebhookHandler(secret, strategy);
 WebhookHandler customHandler = new WebhookHandler(secret, "https://play-api-custom.fortemate.com", strategy);
 ```
 
-Strategies that generate their own moves from DFEN can use `withoutLegalMovesFetch()`. It returns
-a new handler that passes a null move tree through to the strategy and still flattens supplied inline trees.
+Strategies that generate their own moves from DFEN can use `withoutLegalMovesFetch()`. The new handler
+passes `null` to the strategy without making a request when the inline tree is missing or `null`.
+It still flattens supplied inline trees.
 
 ```java
 WebhookHandler localMovesHandler = new WebhookHandler(keys, strategy).withoutLegalMovesFetch();
