@@ -19,6 +19,8 @@ import java.util.Objects;
  * @param dfen the pre-roll position; no dice are present
  * @param clock the game clock, or {@code null} for an untimed game
  * @param doubling the complete doubling state and pending response decision
+ * @param gameRules the resolved rules, or {@code null} if the delivery omitted them
+ * @param rulesVersion the server's rules library version, or {@code null} if unknown
  */
 public record DoubleDecisionContext(
 		String gameId,
@@ -26,7 +28,30 @@ public record DoubleDecisionContext(
 		long version,
 		String dfen,
 		GameClock clock,
-		DoublingState doubling) implements DoublingContext {
+		DoublingState doubling,
+		GameRules gameRules,
+		String rulesVersion) implements DoublingContext {
+
+	/**
+	 * Creates a context without rules metadata.
+	 *
+	 * @param gameId the game's id
+	 * @param seat the responder's seat, exactly {@code White} or {@code Black}
+	 * @param version the authoritative game-state version carried by the delivery
+	 * @param dfen the pre-roll position; no dice are present
+	 * @param clock the game clock, or {@code null} for an untimed game
+	 * @param doubling the complete doubling state and pending response decision
+	 */
+	public DoubleDecisionContext(
+			String gameId,
+			String seat,
+			long version,
+			String dfen,
+			GameClock clock,
+			DoublingState doubling) {
+		this(gameId, seat, version, dfen, clock, doubling, null, null);
+	}
+
 
 	/**
 	 * Creates a validated double-decision context.

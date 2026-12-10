@@ -41,6 +41,24 @@ public interface DoublingContext {
 	GameClock clock();
 
 	/**
+	 * Returns the resolved rules attached to the delivery.
+	 *
+	 * @return the rules or {@code null} when the delivery omitted them
+	 */
+	default GameRules gameRules() {
+		return null;
+	}
+
+	/**
+	 * Returns the server's rules library version.
+	 *
+	 * @return the version or {@code null} if unknown
+	 */
+	default String rulesVersion() {
+		return null;
+	}
+
+	/**
 	 * Returns the complete doubling state.
 	 *
 	 * @return the doubling state

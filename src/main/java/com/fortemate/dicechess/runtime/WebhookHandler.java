@@ -440,7 +440,9 @@ public final class WebhookHandler {
 				parsed.dfen(),
 				parsed.clock(),
 				legalMoves,
-				mayOfferDraw);
+				mayOfferDraw,
+				parsed.gameRules(),
+				parsed.rulesVersion());
 
 		TurnAction action;
 		try {
@@ -473,7 +475,8 @@ public final class WebhookHandler {
 		}
 
 		var context = new DrawDecisionContext(
-				parsed.gameId(), parsed.seat(), parsed.version(), parsed.dfen(), parsed.clock());
+				parsed.gameId(), parsed.seat(), parsed.version(), parsed.dfen(), parsed.clock(),
+				parsed.gameRules(), parsed.rulesVersion());
 
 		DrawAction action;
 		try {
@@ -517,7 +520,8 @@ public final class WebhookHandler {
 		}
 
 		var context = new DoubleOpportunityContext(
-				parsed.gameId(), parsed.seat(), parsed.version(), parsed.dfen(), parsed.clock(), doubling);
+				parsed.gameId(), parsed.seat(), parsed.version(), parsed.dfen(), parsed.clock(), doubling,
+				parsed.gameRules(), parsed.rulesVersion());
 
 		DoubleOfferAction action;
 		try {
@@ -549,7 +553,8 @@ public final class WebhookHandler {
 		}
 
 		var context = new DoubleDecisionContext(
-				parsed.gameId(), parsed.seat(), parsed.version(), parsed.dfen(), parsed.clock(), doubling);
+				parsed.gameId(), parsed.seat(), parsed.version(), parsed.dfen(), parsed.clock(), doubling,
+				parsed.gameRules(), parsed.rulesVersion());
 
 		DoubleResponseAction action;
 		try {
@@ -581,7 +586,27 @@ public final class WebhookHandler {
 		if (!activeSeat.equals(seat) || dicePending != expectedDicePending) {
 			throw new IllegalArgumentException("delivery state does not match its decision type");
 		}
-		return new DecisionState(gameId, seat, version, dfen, state, clock(state, seat));
+		var rulesVersion = state.get("rulesVersion");
+		return new DecisionState(
+				gameId, seat, version, dfen, state, clock(state, seat), gameRules(state),
+				rulesVersion == null || rulesVersion.isJsonNull() ? null : requiredString(state, "rulesVersion"));
+	}
+
+	private static GameRules gameRules(JsonObject state) {
+		var value = state.get("gameRules");
+		if (value == null || value.isJsonNull()) {
+			return null;
+		}
+		var rules = requiredObject(state, "gameRules");
+		var number = rules.get("scharnaglNumber");
+		return new GameRules(
+				requiredString(rules, "presetId"),
+				requiredString(rules, "profile"),
+				requiredString(rules, "layout"),
+				requiredString(rules, "rollPolicy"),
+				Math.toIntExact(requiredLong(rules, "revision")),
+				requiredString(rules, "initialDfen"),
+				number == null || number.isJsonNull() ? null : Math.toIntExact(requiredLong(rules, "scharnaglNumber")));
 	}
 
 	/** Null intentionally distinguishes unknown moves from a confirmed empty auto-pass tree. */
@@ -875,5 +900,6 @@ public final class WebhookHandler {
 	}
 
 	private record DecisionState(
-			String gameId, String seat, long version, String dfen, JsonObject state, GameClock clock) {}
+			String gameId, String seat, long version, String dfen, JsonObject state, GameClock clock,
+			GameRules gameRules, String rulesVersion) {}
 }
