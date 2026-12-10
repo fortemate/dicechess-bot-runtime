@@ -189,7 +189,21 @@ relies on the server's tree, including the Scala starter. Release the updated ru
 redeploy those bots before Play API removes the inline field.
 
 `DrawDecisionContext` deliberately contains no legal moves or dice-dependent data. It carries only
-the common game id, seat, state version, pre-roll DFEN, and clock needed to evaluate the offer.
+the game id, seat, state version, pre-roll DFEN, clock, and the optional rules metadata described below.
+
+#### Rules metadata
+
+All four decision contexts expose the optional metadata from the signed delivery's state:
+
+- `gameRules()` carries the resolved preset, its revision, the profile, board layout, dice policy,
+  initial DFEN, and the optional Chess960 starting-position number.
+- `rulesVersion()` carries the server's rules library version. The context's existing
+  `version()` continues to identify the game-state version.
+
+Missing or explicit `null` values become `null` in the context. Strategies can use this to retain
+their handling of legacy deliveries and to decide whether locally implemented rules are compatible.
+Rules metadata does not change legal-move fetching. Existing context constructors can still be
+used to construct contexts with no rules metadata.
 
 ### Webhook key management and zero-downtime rotation (ADR 004)
 

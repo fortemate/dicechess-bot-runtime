@@ -74,6 +74,106 @@ class WebhookHandlerTest {
 	}
 
 	@Test
+	void configuredRulesAndLibraryVersionReachEveryDecisionContext() {
+		var rules = new ArrayList<GameRules>();
+		var versions = new ArrayList<String>();
+		var handler = new WebhookHandler(SECRET, new BotStrategy() {
+			@Override
+			public TurnAction onTurn(TurnContext context) {
+				rules.add(context.gameRules());
+				versions.add(context.rulesVersion());
+				return new TurnAction(List.of("e2e4"));
+			}
+
+			@Override
+			public DrawAction onDrawDecision(DrawDecisionContext context) {
+				rules.add(context.gameRules());
+				versions.add(context.rulesVersion());
+				return DrawAction.accept();
+			}
+
+			@Override
+			public DoubleOfferAction onDoubleOpportunity(DoubleOpportunityContext context) {
+				rules.add(context.gameRules());
+				versions.add(context.rulesVersion());
+				return DoubleOfferAction.offer();
+			}
+
+			@Override
+			public DoubleResponseAction onDoubleDecision(DoubleDecisionContext context) {
+				rules.add(context.gameRules());
+				versions.add(context.rulesVersion());
+				return DoubleResponseAction.accept();
+			}
+		});
+		var initialDfen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1";
+		var expected = new GameRules("dice-chess-960", "standard", "chess960", "standard", 1, initialDfen, 518);
+		var fields = """
+				"rulesVersion":"0.19.1","gameRules":{"presetId":"dice-chess-960","profile":"standard",
+				"layout":"chess960","rollPolicy":"standard","revision":1,"initialDfen":"%s",
+				"scharnaglNumber":518,"futureField":true}
+				""".formatted(initialDfen);
+		var deliveries = List.of(YOUR_TURN_FIXTURE, DRAW_DECISION_FIXTURE,
+				DOUBLE_OPPORTUNITY_FIXTURE, DOUBLE_DECISION_FIXTURE);
+
+		for (var delivery : deliveries) {
+			assertThat(handler.handle(signedHeaders(delivery, NOW), delivery, NOW).status()).isEqualTo(200);
+			var withRules = withRulesFields(delivery, fields);
+			assertThat(handler.handle(signedHeaders(withRules, NOW), withRules, NOW).status()).isEqualTo(200);
+		}
+
+		assertThat(rules).containsExactly(null, expected, null, expected, null, expected, null, expected);
+		assertThat(versions).containsExactly(null, "0.19.1", null, "0.19.1", null, "0.19.1", null, "0.19.1");
+	}
+
+	@Test
+	void independentlyOptionalRulesFieldsAcceptNullAndOmission() {
+		var seen = new AtomicReference<TurnContext>();
+		var handler = new WebhookHandler(SECRET, context -> {
+			seen.set(context);
+			return new TurnAction(List.of("e2e4"));
+		});
+		var body = withRulesFields(MINIMAL_TURN, "\"gameRules\":null,\"rulesVersion\":\"0.19.1\"");
+		assertThat(handler.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
+		assertThat(seen.get().gameRules()).isNull();
+		assertThat(seen.get().rulesVersion()).isEqualTo("0.19.1");
+
+		body = withRulesFields(MINIMAL_TURN, """
+				"rulesVersion":null,"gameRules":{"presetId":"future-preset","profile":"future-profile",
+				"layout":"classic","rollPolicy":"standard","revision":2,"initialDfen":"start"}
+				""");
+		assertThat(handler.handle(signedHeaders(body, NOW), body, NOW).status()).isEqualTo(200);
+		assertThat(seen.get().rulesVersion()).isNull();
+		assertThat(seen.get().gameRules()).isEqualTo(
+				new GameRules("future-preset", "future-profile", "classic", "standard", 2, "start", null));
+	}
+
+	@Test
+	void malformedRulesMetadataIsRejectedBeforeCallingTheStrategy() {
+		var calls = new AtomicInteger();
+		var handler = new WebhookHandler(SECRET, context -> {
+			calls.incrementAndGet();
+			return new TurnAction(List.of("e2e4"));
+		});
+		for (var fields : List.of(
+				"\"rulesVersion\":191",
+				"\"gameRules\":[]",
+				"\"gameRules\":{\"presetId\":\"dice-chess\"}",
+				"""
+				"gameRules":{"presetId":"dice-chess","profile":"standard","layout":"classic",
+				"rollPolicy":"standard","revision":1.5,"initialDfen":"start"}
+				""")) {
+			var body = withRulesFields(MINIMAL_TURN, fields);
+			assertThat(handler.handle(signedHeaders(body, NOW), body, NOW).status()).as(fields).isEqualTo(400);
+		}
+		assertThat(calls.get()).isZero();
+	}
+
+	private static String withRulesFields(String delivery, String fields) {
+		return delivery.replace("\"state\":{", "\"state\":{" + fields + ",");
+	}
+
+	@Test
 	void playApiTurnFixtureMapsEveryV2FieldAndSerializesTheExactAction() {
 		var seen = new AtomicReference<TurnContext>();
 		var handler = new WebhookHandler(SECRET, context -> {
@@ -706,7 +806,7 @@ class WebhookHandlerTest {
 	void drawDecisionContextIsStructurallyDiceFree() {
 		assertThat(DrawDecisionContext.class.getRecordComponents())
 				.extracting(component -> component.getName())
-				.containsExactly("gameId", "seat", "version", "dfen", "clock");
+				.containsExactly("gameId", "seat", "version", "dfen", "clock", "gameRules", "rulesVersion");
 	}
 
 	@Test
@@ -1034,11 +1134,11 @@ class WebhookHandlerTest {
 	void doublingContextsAreStructurallyDiceFree() {
 		assertThat(DoubleOpportunityContext.class.getRecordComponents())
 				.extracting(component -> component.getName())
-				.containsExactly("gameId", "seat", "version", "dfen", "clock", "doubling");
+				.containsExactly("gameId", "seat", "version", "dfen", "clock", "doubling", "gameRules", "rulesVersion");
 
 		assertThat(DoubleDecisionContext.class.getRecordComponents())
 				.extracting(component -> component.getName())
-				.containsExactly("gameId", "seat", "version", "dfen", "clock", "doubling");
+				.containsExactly("gameId", "seat", "version", "dfen", "clock", "doubling", "gameRules", "rulesVersion");
 	}
 
 	@Test
